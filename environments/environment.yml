@@ -1,0 +1,14 @@
+name: test
+channels:
+  - conda-forge
+dependencies:
+  - numpy
+  - pandas
+  - jupyter
+  - requests
+  - beautifulsoup4
+  - lxml
+  - selenium
+  - geckodriver
+  - scikit-learn
+  - spaCy
