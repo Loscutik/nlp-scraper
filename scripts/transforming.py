@@ -2,7 +2,7 @@ import pandas as pd
 
 import helpers as hlr
 import numpy as np
-from collections import Counter
+from collections import Counter, defaultdict
 from sklearn.base import BaseEstimator
 
 class DocumentVector(BaseEstimator):
@@ -21,27 +21,33 @@ class DocumentVector(BaseEstimator):
         return self.fit(docs, y, **kwargs).transform(docs, y, **kwargs)
 
 
-
 class CommonTokensVector(BaseEstimator):
     """
     transforms nlp Doc into a vector of its most common tokens.
     Data for fit, transform is a set of nlp documents
 
     nlp_model -- a trained nlp model
+
     addion_stopwords: list, default None -- list of words which will be considered as stopwords during transformation
     in addition to stop tokens  defined in given nlp documents.
 
     stoplemma: list, default None -- a token will be considered as a stopword during transformation if its lemma is in the list.
-    entities: list, default None -- list of strings defining spacy label of entities to add to features.
-     If None (default) the transform method will not take into account entities.
 
-     num_commons: int, default 7 -- number of most common tokens to consider during transformation.
+    entities: tuple(list of entities for values, list of entities for labels), default None --
+       lists of strings defining spacy label of entities to add to features.
+       The first list must contain labels of entities which will be added to vocabulary along with their text,
+       the second one will be added to vocabulary as it is.
+       If None (default) the transform method will not take into account entities.
 
-     word_doc_frequency: int, default 2 -- min frequency of words in a document to consider as a common token.
+    num_commons: int, default 7 -- number of most common tokens to consider during transformation.
 
-     ent_doc_frequency: int, default 2 -- min frequency of entities in a document to add it to entities vocabulary.
+    word_doc_frequency: int, default 2 -- min frequency of words in a document to consider as a common token.
+
+    ent_doc_frequency: int, default 2 -- min frequency of entities in a document to add it to entities vocabulary.
     """
-    def __init__(self, nlp_model, addion_stopwords=None, stoplemma=None, entities=None, num_commons=7, word_doc_frequency=2, ent_doc_frequency=2):
+
+    def __init__(self, nlp_model, addion_stopwords=None, stoplemma=None, entities=None, num_commons=7,
+                 word_doc_frequency=2, ent_doc_frequency=2):
         try:
             self.addion_stopwords = hlr.list_or_none(addion_stopwords)
         except ValueError:
@@ -60,27 +66,28 @@ class CommonTokensVector(BaseEstimator):
         self.entities_vocabulary = None
 
     def fit(self, docs, y=[], **kwargs):
+        # creates vocabulary of entities
+
         if not self.entities:
             return self
-        # search for entities which are encountered in more than self.ent_doc_frequency documents
-        ents_counter = Counter()
 
-        # Function to add strings to the Counter
-        def add_ent(s):
-            ents_counter[s] += 1
-
+        ents_counter = defaultdict(int)
         for doc in docs:
-            doc_ents ={(ent.text. ent.label_) for ent in doc.ents  if ent.label_ in self.entities}
+            # collect set of the doc's entities - we don't need the number of them.
+            doc_ents = {(ent.text, ent.label_) for ent in doc.ents if ent.label_ in self.entities[0]}
 
+            # count the number of docs where the entities are encountered
             for ent in doc_ents:
-                add_ent(ent)
+                ents_counter[ent] += 1
 
         ser = pd.Series(ents_counter)
-        self.entities_vocabulary = ser[ser >= self.ent_doc_frequency].index.to_list()
+        self.entities_value_vocabulary = ser[ser >= self.ent_doc_frequency].index.to_list()
+        self.entities_label_vocabulary = self.entities[1]
         return self
 
     def get_entities_vocabulary(self):
-        return self.entities_vocabulary
+        return self.entities_value_vocabulary + self.entities_label_vocabulary
+
     def __is_stop_token(self, token):
         return (token.is_stop or
                 token.is_punct or
@@ -92,12 +99,12 @@ class CommonTokensVector(BaseEstimator):
     def transform(self, docs, y=[], **kwargs):
 
         def non_stop_tokenize(document):
-            return [{'token':token, 'lemma': token.lemma_} for token in document
+            return [{'token': token, 'lemma': token.lemma_} for token in document
                     if not self.__is_stop_token(token)
                     ]
 
         def non_stop_non_envs_tokenize(document):
-            return [{'token':token, 'lemma': token.lemma_} for token in document
+            return [{'token': token, 'lemma': token.lemma_} for token in document
                     if not self.__is_stop_token(token)
                     and token.ent_iob_ == 'O'
                     ]
@@ -106,7 +113,9 @@ class CommonTokensVector(BaseEstimator):
             tokenize = non_stop_tokenize
         else:
             tokenize = non_stop_non_envs_tokenize
-            ents_count_df = pd.DataFrame(np.zeros((len(docs), len(self.entities_vocabulary))), columns=self.entities_vocabulary )
+
+            columns = self.get_entities_vocabulary()
+            ents_count_df = pd.DataFrame(np.zeros((len(docs), len(columns))), columns=columns)
 
         res = []
 
@@ -118,7 +127,7 @@ class CommonTokensVector(BaseEstimator):
 
             doc_vector = np.zeros(300)
             sum_counter = 0
-            for i, group in enumerate(tokens.groupby('lemma', sort=False)[['token','count']]):
+            for i, group in enumerate(tokens.groupby('lemma', sort=False)[['token', 'count']]):
                 # deal with first most common tokens
                 if i >= self.num_commons:
                     break
@@ -134,20 +143,35 @@ class CommonTokensVector(BaseEstimator):
                     if token == lemma:
                         vector = token.vector
                         break
-                if not vector: # vector is still None
+                if not vector:  # vector is still None
                     vector = self.nlp_model(lemma).vector
 
-                doc_vector += vector*group_data['count'].iloc[0]
+                doc_vector += vector * group_data['count'].iloc[0]
                 sum_counter += group_data['count'].iloc[0]
 
             res.append(doc_vector / sum_counter)
 
             # count entities in the doc (with labels contained in self.entities)
             if self.entities:
-                ents_labeled_counter = Counter([(e.text, e.label_) for e in doc.ents if e.text in self.entities_vocabulary])
-                ents_count_df.loc[doc_idx,ents_labeled_counter.keys()] = ents_labeled_counter.values()
+                # count entities along with their values
+                ents_counter = defaultdict(int)
+                for e in doc.ents:
+                    if (e.text, e.label_) in self.entities_value_vocabulary:
+                        ents_counter[(e.text, e.label_)] += 1
+                ents_count_df.loc[doc_idx, ents_counter.keys()] = ents_counter.values()
 
-        return (np.array(res),ents_count_df)
+                # count entities only by their labels
+                ents_counter = defaultdict(int)
+                for e in doc.ents:
+                    if e.label_ in self.entities_label_vocabulary:
+                        ents_counter[e.label_] += 1
+                ents_count_df.loc[doc_idx, ents_counter.keys()] = ents_counter.values()
+
+        if self.entities:
+            res = np.concatenate((res, ents_count_df), axis=1)
+        else:
+            res = np.array(res)
+        return res
 
     def fit_transform(self, docs, y=[], **kwargs):
         return self.fit(docs, y, **kwargs).transform(docs, y, **kwargs)
@@ -157,15 +181,22 @@ class CommonWordsCount(BaseEstimator):
     transforms nlp Doc into a vector of its most common tokens.
     Data for fit, transform is a set of nlp documents
 
-    nlp_model -- a trained nlp model
+     nlp_model -- a trained nlp model
+
     addion_stopwords: list, default None -- list of words which will be considered as stopwords during transformation
     in addition to stop tokens  defined in given nlp documents.
 
     stoplemma: list, default None -- a token will be considered as a stopword during transformation if its lemma is in the list.
     entities: list, default None -- list of strings defining spacy label of entities to add to features.
      If None (default) the transform method will not take into account entities.
+
+    num_commons: int, default 7 -- number of most common tokens to consider during transformation.
+
+    word_doc_frequency: int, default 2 -- min frequency of words in a document to consider as a common token.
+
+    ent_doc_frequency: int, default 2 -- min frequency of entities in a document to add it to entities vocabulary.
     """
-    def __init__(self, addion_stopwords=None, entities=None, num_commons=7):
+    def __init__(self, nlp_model, addion_stopwords=None, stoplemma=None, entities=None, num_commons=7, word_doc_frequency=2, ent_doc_frequency=2):
         try:
             self.addion_stopwords = hlr.list_or_none(addion_stopwords)
         except ValueError:
