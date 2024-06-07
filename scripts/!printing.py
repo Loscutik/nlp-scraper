@@ -8,3 +8,6 @@ def print_info(df, name):
     print('Unique values:\n')
     print(df.nunique())
     print('===================================================================\n')
+
+from scripts.vectorize import CommonTokensVectorizer
+c = CommonTokensVectorizer()
