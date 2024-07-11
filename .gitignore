@@ -3,5 +3,5 @@
 *.log
 *train*.csv
 *test*.csv
-notebooks/scandal_detection.ipynb
+notebooks/*_trying*
 .ipynb_checkpoints
