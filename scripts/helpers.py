@@ -1,5 +1,6 @@
 from collections.abc import Iterable
 from functools import wraps
+import numpy as np
 import time
 
 
@@ -25,8 +26,57 @@ def is_not_stop_word(token):
                 token.is_space or
                 token.is_digit)
 
+def is_subdict(subdict, dict):
+    for key, val in subdict.items():
+        try:
+            if dict[key] != val:
+                return False
+        except KeyError:
+            return False
+    return True
+
+def isnumber(number):
+    try:
+        float(number)
+    except:
+        return False
+    else:
+        return True
+
+
+def generalized_mean(xs, p=1):
+    if (not isinstance(p, int) and any(x < 0 for x in xs)):
+        raise ValueError(
+            f'cannot calculate generalized mean: the power ({p}) is non-integer and at least one of values is negative')
+
+    if p < 0 and any(x == 0 for x in xs):
+        raise ValueError(
+            f'cannot calculate generalized mean: the power ({p}) is negative and and at least one of values is zero')
+    if p == 0:
+        return np.prod(xs) ** (1 / len(xs))
+    else:
+        return (np.sum(np.array(xs) ** p) / len(xs)) ** (1 / p)
+
 
 def timeit(func):
+    """
+        Decorator that times the execution of a function.
+
+        This decorator wraps a function and times how long it takes to execute.
+        It prints the execution time in seconds to the console and returns the result of the function,
+        along with the total time taken.
+
+        Args:
+            func (callable): The function to time.
+
+        Returns:
+            tuple: A tuple containing the result of the function and the time taken to execute it.
+
+        Usage:
+            @timeit
+            def my_func():
+                ...
+        """
     @wraps(func)
     def timeit_wrapper(*args, **kwargs):
         start_time = time.perf_counter()
@@ -36,4 +86,29 @@ def timeit(func):
         print(f'Function {func.__name__} took {total_time:.4f} seconds')
         return result, total_time
     return timeit_wrapper
+
+
+class CountdownDecorator:
+    """creates a countdown decorator"""
+
+    def __init__(self, num):
+        self.num = num
+        self.counter = num
+        self.end_string = '... '
+    def __call__(self, func):
+        @wraps(func)
+        def wrapper(*args, **kwargs):
+            if self.counter == self.num:
+                print(f'run {args[0]}')
+            print(f'{self.counter}', end=self.end_string)
+            result = func(*args, **kwargs)
+            self.counter -= 1
+            if self.counter <= 0:
+                self.counter = self.num
+                print('finished')
+            return result
+        return wrapper
+
+
+
 

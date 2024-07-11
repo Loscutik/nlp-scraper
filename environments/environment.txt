@@ -1,0 +1,10 @@
+ jupyter
+ requests
+ beautifulsoup4
+ lxml
+ geckodriver
+ scikit-learn
+ nltk
+ spaCy
+ scipy
+ tabulate

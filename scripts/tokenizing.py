@@ -1,24 +1,53 @@
-from typing import List, Any
-
-import pandas as pd
-
 import helpers as hlr
 import numpy as np
 from collections import Counter, defaultdict
 
 
 def non_stop_tokenize(document, addition_stopwords):
+    """
+    Tokenizes a document, excluding stopwords.
+
+    Parameters:
+    - document (spacy nlp model): The document to tokenize.
+    - addition_stopwords (list): Additional stopwords to consider during tokenization.
+
+    Returns:
+    - list: A list of lemmatized tokens from the document, excluding stopwords.
+    """
+
     return [token.lemma_ for token in document
             if (hlr.is_not_stop_word(token) and token.lemma_ not in addition_stopwords)]
 
 
 def non_stop_non_ents_tokenize(document, addition_stopwords):
+    """
+    Tokenizes a document, excluding stopwords and entities.
+
+    Parameters:
+    - document (spacy nlp model): The document to tokenize.
+    - addition_stopwords (list): Additional stopwords to consider during tokenization.
+
+    Returns:
+    - list: A list of lemmatized tokens from the document, excluding stopwords and entities.
+    """
+
     return [token.lemma_ for token in document
             if (hlr.is_not_stop_word(token) and token.lemma_ not in addition_stopwords)
             and token.ent_iob_ == 'O']
 
 
 def entities_tokenize(document, entities):
+    """
+    Extracts entities from a document.
+
+    Parameters:
+    - document (spacy nlp model): The document to extract entities from.
+    - entities (list): Entities to consider during extraction.
+
+    Returns:
+    - list: A list of entities extracted from the document.
+    """
+
     ents = []
     for e in document.ents:
         if e.label_ in entities[0]:
@@ -29,13 +58,31 @@ def entities_tokenize(document, entities):
 
 
 def get_most_common_tokens(doc, tokenizer, addition_stopwords=None, num_commons=7, min_word_doc_frequency=2):
+    """
+    Extracts the most common tokens from a document.
+
+    Parameters:
+    - doc (spacy nlp model): The document to tokenize.
+    - tokenizer (function): The tokenizer function to use.
+    - addition_stopwords (list, optional): Additional stopwords to consider during tokenization. Defaults to None.
+    - num_commons (int, optional): Number of most common tokens to get. Defaults to 7.
+    - min_word_doc_frequency (int or float, optional): Minimum document frequency for a word to be considered.
+      Defaults to 2.
+
+    Returns:
+    - list: A list of the most common tokens from the document that exceed the minimum document frequency.
+
+    Raises:
+    - ValueError: If min_word_doc_frequency is not an int or float.
+    """
+
     addition_stopwords = hlr.list_or_none(addition_stopwords)
 
     words = tokenizer(doc, addition_stopwords)
 
-    if type(min_word_doc_frequency) is int:
+    if isinstance(min_word_doc_frequency, int):
         min_word_doc_frequency_int = min_word_doc_frequency
-    elif type(min_word_doc_frequency) == float:
+    elif isinstance(min_word_doc_frequency, float):
         min_word_doc_frequency_int = min_word_doc_frequency * len(words)
     else:
         raise ValueError('min_word_doc_frequency must be int or float')
@@ -48,33 +95,56 @@ def get_most_common_tokens(doc, tokenizer, addition_stopwords=None, num_commons=
 
 
 def create_tokenizer(addition_stopwords=None, entities=None, analyzer='word', num_commons=7, min_word_doc_frequency=2):
-    # TODO ask chatGPT create the documentation
     """
-     returns list of non_stops words in the nlp doc.
-     If entities parameter is not `None`, adds to the list entities from the doc.
-     The `entities` parameter must be a tuple
+    Creates a tokenizer function based on the given parameters.
 
+    Parameters:
+    - addition_stopwords (list, optional): Additional stopwords to consider during tokenization. Defaults to None.
+    - entities (list, optional): Entities to consider if analyzer is 'entity' or 'both'. Defaults to None.
+    - analyzer (str, optional): Specifies the type of analyzer ('word', 'entity', 'both'). Defaults to 'word'.
+    - num_commons (int, optional): Number of most common tokens to get. Defaults to 7.
+    - min_word_doc_frequency (int, optional): Minimum document frequency for a word to be considered. Defaults to 2.
+
+    Returns:
+    - tokenizer function: A function that takes a nlp document as input and returns a list of tokens based on the specified analyzer.
+
+    Raises:
+    - ValueError: If analyzer is 'entity' or 'both' but entities is None.
     """
+
     addition_stopwords = hlr.list_or_none(addition_stopwords)
+    if analyzer == 'word':
+        def tokenizer(doc):
+            """"""
+            return np.array(get_most_common_tokens(doc, non_stop_tokenize, addition_stopwords,
+                                                   num_commons, min_word_doc_frequency))
 
-    def tokenizer(doc):
-        # TODO ask chatGPT create the documentation
+    elif analyzer == 'entity' and entities is not None:
+        def tokenizer(doc):
+            """"""
+            return np.array(entities_tokenize(doc, entities))
 
-        if analyzer == 'word':
-            tokens = get_most_common_tokens(doc, non_stop_tokenize, addition_stopwords, num_commons,
-                                            min_word_doc_frequency)
-        elif analyzer == 'entity' and entities is not None:
-            tokens = entities_tokenize(doc, entities)
-        elif analyzer == 'both' and entities is not None:
+    elif analyzer == 'both' and entities is not None:
+        def tokenizer(doc):
+            """"""
             tokens = get_most_common_tokens(doc, non_stop_non_ents_tokenize, addition_stopwords, num_commons,
                                             min_word_doc_frequency)
             tokens.extend(entities_tokenize(doc, entities))
-        else:
-            raise ValueError(
-                'analyzer must be either `word` or `entity` or `both`. If analyzer is `entity` or `both` the parametr `entities` must not be `None`')
+            return np.array(tokens)
 
-        return np.array(tokens)
+    else:
+        raise ValueError(
+            'analyzer must be either `word` or `entity` or `both`. If analyzer is `entity` or `both` the parameter `entities` must not be `None`')
 
+    tokenizer.__doc__ = """\
+           Tokenizes the given document based on the specified analyzer.
+
+           Parameters:
+           - doc (spicy nlp model): The document to tokenize.
+
+           Returns:
+           - list: A list of tokens from the document.
+    """
     return tokenizer
 
 
@@ -122,13 +192,13 @@ def vocabulary_common_words(docs,
     if analyzer == 'word':
         for doc in docs:
             # collect most common words of a document and count documents, containing them
-            tokens = get_most_common_tokens(doc, non_stop_tokenize, addition_stopwords, num_commons,
-                                                      min_word_doc_frequency)
+            tokens = get_most_common_tokens(doc, non_stop_tokenize, addition_stopwords,
+                                            num_commons, min_word_doc_frequency)
             for token in tokens:
                 word_doc_frequency_counter[token] += 1
 
         most_common_tokens = [word for word, frequency in word_doc_frequency_counter.items()
-                             if frequency >= min_word_corpus_frequency_int]
+                              if frequency >= min_word_corpus_frequency_int]
     elif analyzer == 'entity' and entities is not None:
         for doc in docs:
             # collect set of the doc's entities - we don't need the number of them.
@@ -139,7 +209,7 @@ def vocabulary_common_words(docs,
                 entity_doc_frequency_counter[token] += 1
 
         most_common_tokens = [ent for ent, frequency in entity_doc_frequency_counter.items()
-                                  if frequency >= min_ent_corpus_frequency]
+                              if frequency >= min_ent_corpus_frequency]
         most_common_tokens.extend(entities[1])
 
     elif analyzer == 'both' and entities is not None:
@@ -155,12 +225,12 @@ def vocabulary_common_words(docs,
                 word_doc_frequency_counter[token] += 1
 
         most_common_tokens = [word for word, frequency in word_doc_frequency_counter.items()
-                             if frequency >= min_word_corpus_frequency_int]
+                              if frequency >= min_word_corpus_frequency_int]
         most_common_tokens.extend([ent for ent, frequency in entity_doc_frequency_counter.items()
                                   if frequency >= min_ent_corpus_frequency])
         most_common_tokens.extend(entities[1])
     else:
         raise ValueError(
-            'analyzer must be either `word` or `entity` or `both`. If analyzer is `entity` or `both` the parametr `entities` must not be `None`')
+            'analyzer must be either `word` or `entity` or `both`. If analyzer is `entity` or `both` the parameter `entities` must not be `None`')
 
     return most_common_tokens, create_tokenizer(addition_stopwords, entities, analyzer)

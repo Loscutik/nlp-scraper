@@ -1,11 +1,11 @@
 def grid_search_estimator(Hestimator,xs,ys,parameters, n_folds=10, scoring='accuracy' ): 
     '''
-    creates and fit GridSearchCV with the given estamator (`Hestimator`) and given parameters.
+    creates and fit GridSearchCV with the given estimator (`Hestimator`) and parameters.
     n_folds - number of folds for KFold model, default is 10
     scoring - scoring function, default is 'accuracy'
     '''
-    print("estimator",Hestimator)
-    print("parameters",parameters)
+    #print("--estimator:",Hestimator)
+    #print("--parameters:",parameters)
     from sklearn.model_selection import StratifiedKFold, GridSearchCV
     cv = StratifiedKFold(n_splits=n_folds, shuffle=True)
     grid_search = GridSearchCV(

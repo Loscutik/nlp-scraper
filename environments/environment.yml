@@ -4,11 +4,15 @@ channels:
 dependencies:
   - numpy
   - pandas
+  - matplotlib
   - jupyter
   - requests
   - beautifulsoup4
   - lxml
-  - selenium
   - geckodriver
   - scikit-learn
+  - nltk
   - spaCy
+  - scipy
+  - tabulate
+
